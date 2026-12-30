@@ -126,17 +126,9 @@ async function saveConfig() {
     }
     const r = await api.putConfig(id.value, text)
     if (lang !== 'toml') {
-      // 保持用户选择的格式，将保存后的 TOML 规范内容转回该格式展示
-      try {
-        const back = await api.convertConfig(id.value, 'toml', lang, r.config)
-        config.value = back.config
-        savedConfig.value = back.config
-        language.value = lang
-      } catch {
-        config.value = r.config
-        savedConfig.value = r.config
-        language.value = 'toml'
-      }
+      // 保留用户当前文本与格式，避免保存后重新编码导致字段顺序和等号空格被改写
+      savedConfig.value = config.value
+      language.value = lang
     } else {
       config.value = r.config
       savedConfig.value = r.config
@@ -531,6 +523,8 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
           class="log-level-select"
           label="日志级别"
           :value="configLogLevel"
+          :disabled="language !== 'toml'"
+          :title="language !== 'toml' ? '请切换到 TOML 格式后设置' : ''"
           @change="setConfigLogLevel(($event.target as any).value)"
         >
           <md-select-option v-for="lv in logLevelOptions" :key="lv" :value="lv">

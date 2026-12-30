@@ -638,7 +638,7 @@ func encodeINI(v map[string]any) (string, error) {
 	proxies, _ := m["proxies"].([]any)
 	_, hasServer := m["serverAddr"]
 	f := ini.Empty(ini.LoadOptions{IgnoreInlineComment: true})
-	ini.PrettyFormat = false
+	ini.PrettyFormat = true
 	ini.PrettySection = false
 	if hasServer || len(proxies) > 0 {
 		if err := fillFrpINI(f, m, proxies); err != nil {
@@ -691,6 +691,29 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
+func orderedKeys(m map[string]any, priority []string) []string {
+	seen := make(map[string]bool, len(priority))
+	out := make([]string, 0, len(m))
+	for _, k := range priority {
+		if _, ok := m[k]; ok {
+			out = append(out, k)
+			seen[k] = true
+		}
+	}
+	rest := make([]string, 0, len(m))
+	for k := range m {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
+}
+
+var frpCommonOrder = []string{"serverAddr", "serverPort", "user", "auth", "transport", "webServer", "log", "loginFailExit", "dnsServer", "udpPacketSize"}
+
+var frpProxyOrder = []string{"name", "type", "localIP", "localPort", "remotePort", "customDomains", "subdomain", "locations", "hostHeaderRewrite", "httpUser", "httpPassword", "secretKey", "allowUsers", "transport", "loadBalancer", "plugin", "healthCheck"}
+
 func fillFrpINI(f *ini.File, m map[string]any, proxies []any) error {
 	common := f.Section("common")
 	setCommon := func(k string, v any) {
@@ -699,7 +722,7 @@ func fillFrpINI(f *ini.File, m map[string]any, proxies []any) error {
 		}
 		common.NewKey(k, iniScalar(v))
 	}
-	for _, k := range sortedKeys(m) {
+	for _, k := range orderedKeys(m, frpCommonOrder) {
 		val := m[k]
 		if k == "proxies" {
 			continue
@@ -819,7 +842,7 @@ func fillFrpINI(f *ini.File, m map[string]any, proxies []any) error {
 			name = "proxy" + strconv.Itoa(i+1)
 		}
 		sec := f.Section(name)
-		for _, k := range sortedKeys(p) {
+		for _, k := range orderedKeys(p, frpProxyOrder) {
 			val := p[k]
 			switch k {
 			case "name":
