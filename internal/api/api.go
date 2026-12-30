@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -428,7 +429,20 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "配置文件不存在")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"config": string(data)})
+	resp := map[string]any{"config": string(data), "format": "toml"}
+	if format, raw, hash, ok, err := s.store.GetConfigView(id); err == nil && ok {
+		// 只有服务端 TOML 未被外部改动时才恢复用户原文；否则只保留格式，由前端从 TOML 转换
+		resp["format"] = format
+		if hash == tomlHash(string(data)) {
+			resp["raw"] = raw
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func tomlHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
@@ -439,6 +453,8 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Config string `json:"config"`
+		Format string `json:"format"`
+		Raw    string `json:"raw"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求格式错误: "+err.Error())
@@ -472,6 +488,12 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	if err := atomicWrite(s.runner.ConfigPath(id), []byte(content)); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// 非 TOML 编辑格式：保存用户原文作为编辑器视图缓存（TOML 仍是唯一配置真源）
+	if req.Format != "" && req.Format != string(config.FormatTOML) && req.Raw != "" {
+		_ = s.store.SaveConfigView(id, strings.ToLower(req.Format), req.Raw, tomlHash(content))
+	} else {
+		_ = s.store.DeleteConfigView(id)
 	}
 	// 更新元信息时间戳
 	if inst, err := s.store.GetInstance(id); err == nil {

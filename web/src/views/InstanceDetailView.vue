@@ -21,39 +21,6 @@ const config = ref('')
 type Lang = 'toml' | 'yaml' | 'json' | 'ini'
 const language = ref<Lang>('toml')
 
-// 按实例记住用户选择的编辑格式，并在本地缓存与其对应的原文；
-// 后端唯一真源仍是 TOML，回到页面时若 TOML 未变更则按原格式恢复原文，否则从 TOML 转换回来。
-const langKey = (iid: string) => `frpc-panel:lang:${iid}`
-const cacheKey = (iid: string) => `frpc-panel:config-cache:${iid}`
-function readLang(iid: string): Lang {
-  const v = localStorage.getItem(langKey(iid))
-  return v === 'toml' || v === 'yaml' || v === 'json' || v === 'ini' ? v : 'toml'
-}
-function writeLang(iid: string, lang: Lang) {
-  try {
-    localStorage.setItem(langKey(iid), lang)
-  } catch {}
-}
-function readCache(iid: string): { lang: Lang; text: string; toml: string } | null {
-  try {
-    const raw = localStorage.getItem(cacheKey(iid))
-    if (!raw) return null
-    const c = JSON.parse(raw)
-    if (typeof c?.text === 'string' && typeof c?.toml === 'string') return c
-  } catch {}
-  return null
-}
-function writeCache(iid: string, c: { lang: Lang; text: string; toml: string }) {
-  try {
-    localStorage.setItem(cacheKey(iid), JSON.stringify(c))
-  } catch {}
-}
-function clearConfigPrefs(iid: string) {
-  try {
-    localStorage.removeItem(langKey(iid))
-    localStorage.removeItem(cacheKey(iid))
-  } catch {}
-}
 const editorRef = ref<InstanceType<typeof ConfigEditor>>()
 const saving = ref(false)
 const dirty = ref(false)
@@ -139,24 +106,24 @@ async function loadConfig() {
   const iid = id.value
   try {
     const r = await api.getConfig(iid)
-    const remembered = readLang(iid)
-    if (remembered !== 'toml') {
-      const cache = readCache(iid)
-      if (cache && cache.lang === remembered && cache.toml === r.config) {
-        config.value = cache.text
-        savedConfig.value = cache.text
-        language.value = remembered
+    const f = r.format as Lang
+    const fmt: Lang = f === 'yaml' || f === 'json' || f === 'ini' ? f : 'toml'
+    if (fmt !== 'toml') {
+      if (typeof r.raw === 'string') {
+        config.value = r.raw
+        savedConfig.value = r.raw
+        language.value = fmt
       } else {
+        // 服务端 TOML 已被外部改动，按保存时选择的格式重新转换展示
         try {
-          const conv = await api.convertConfig(iid, 'toml', remembered, r.config)
+          const conv = await api.convertConfig(iid, 'toml', fmt, r.config)
           config.value = conv.config
           savedConfig.value = conv.config
-          language.value = remembered
+          language.value = fmt
         } catch {
           config.value = r.config
           savedConfig.value = r.config
           language.value = 'toml'
-          writeLang(iid, 'toml')
         }
       }
     } else {
@@ -183,18 +150,16 @@ async function saveConfig() {
       const conv = await api.convertConfig(id.value, lang, 'toml', text)
       text = conv.config
     }
-    const r = await api.putConfig(id.value, text)
+    const raw = lang !== 'toml' ? config.value : undefined
+    const r = await api.putConfig(id.value, text, lang, raw)
     if (lang !== 'toml') {
       // 保留用户当前文本与格式，避免保存后重新编码导致字段顺序和等号空格被改写
       savedConfig.value = config.value
       language.value = lang
-      writeLang(id.value, lang)
-      writeCache(id.value, { lang, text: config.value, toml: r.config })
     } else {
       config.value = r.config
       savedConfig.value = r.config
       language.value = 'toml'
-      writeLang(id.value, 'toml')
     }
     saveError.value = ''
     dirty.value = false
@@ -211,9 +176,7 @@ async function saveConfig() {
 }
 
 function onLanguageChange(e: Event) {
-  const val = (e.target as any).value as Lang
-  language.value = val
-  if (id.value) writeLang(id.value, val)
+  language.value = (e.target as any).value as Lang
 }
 
 function onConfigInput(v: string) {
@@ -285,7 +248,6 @@ async function convertConfig() {
     config.value = r.config
     dirty.value = true
     language.value = r.format as Lang
-    writeLang(id.value, language.value)
     showConvert.value = false
     store.notify(`已转换为 ${r.format.toUpperCase()}，请检查后保存`, 'success')
   } catch (e: any) {
@@ -467,7 +429,6 @@ async function deleteInstance() {
     await api.deleteInstance(id.value)
     confirmDeleteOpen.value = false
     stopStream()
-    clearConfigPrefs(id.value)
     store.notify('实例已删除', 'success')
     await store.pollInstances()
     router.push('/instances')

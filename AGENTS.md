@@ -41,7 +41,7 @@ frpc 客户端管理面板：Go 后端 + 内嵌 WebUI，管理多分组、多实
 
 ### 数据目录（工作目录下 `data/`；frpc 二进制单独存放于 `bin/`）
 - `bin/` 官方二进制（不随 `data/` 持久化）；`data/configs/<id>.toml` 实例配置；`data/logs/<id>/` 日志；`data/panel.db` SQLite。
-- 职责分离：SQLite 存分组、实例元信息、设置；TOML 只存 frpc 配置本身。
+- 职责分离：SQLite 存分组、实例元信息、设置，以及非 TOML 编辑视图缓存（仅编辑器展示，不参与运行）；TOML 只存 frpc 配置本身。
 
 ### 交付与 CI（`.github/workflows`）
 - Dockerfile 多阶段：构建 WebUI → Go 二进制（内嵌前端）→ 精简运行镜像。

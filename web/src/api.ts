@@ -55,11 +55,12 @@ export const api = {
   updateInstance: (id: string, payload: { name: string; groupId: number; autostart?: boolean }) =>
     request<Instance>(`/instances/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteInstance: (id: string) => request<void>(`/instances/${id}`, { method: 'DELETE' }),
-  getConfig: (id: string) => request<{ config: string }>(`/instances/${id}/config`),
-  putConfig: (id: string, config: string) =>
+  getConfig: (id: string) =>
+    request<{ config: string; format?: string; raw?: string }>(`/instances/${id}/config`),
+  putConfig: (id: string, config: string, format?: string, raw?: string) =>
     request<{ config: string }>(`/instances/${id}/config`, {
       method: 'PUT',
-      body: JSON.stringify({ config }),
+      body: JSON.stringify({ config, format, raw }),
     }),
   convertConfig: (id: string, from: string, to: string, content: string) =>
     request<{ config: string; format: string }>(`/instances/${id}/convert`, {

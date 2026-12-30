@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS instances (
 CREATE TABLE IF NOT EXISTS settings (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS config_views (
+	instance_id TEXT PRIMARY KEY,
+	format TEXT NOT NULL,
+	raw TEXT NOT NULL,
+	toml_hash TEXT NOT NULL
 );`
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
@@ -243,6 +249,7 @@ func (s *Store) UpdateInstance(id, name string, groupID int64, autostart bool) (
 }
 
 func (s *Store) DeleteInstance(id string) error {
+	_, _ = s.db.Exec(`DELETE FROM config_views WHERE instance_id = ?`, id)
 	res, err := s.db.Exec(`DELETE FROM instances WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -251,6 +258,32 @@ func (s *Store) DeleteInstance(id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ---- 配置编辑视图（非 TOML 格式的用户原文缓存，仅用于编辑器展示；TOML 仍是配置唯一真源） ----
+
+func (s *Store) SaveConfigView(instanceID, format, raw, tomlHash string) error {
+	_, err := s.db.Exec(`INSERT INTO config_views(instance_id, format, raw, toml_hash) VALUES(?, ?, ?, ?)
+		ON CONFLICT(instance_id) DO UPDATE SET format = excluded.format, raw = excluded.raw, toml_hash = excluded.toml_hash`,
+		instanceID, format, raw, tomlHash)
+	return err
+}
+
+func (s *Store) GetConfigView(instanceID string) (format, raw, tomlHash string, ok bool, err error) {
+	row := s.db.QueryRow(`SELECT format, raw, toml_hash FROM config_views WHERE instance_id = ?`, instanceID)
+	err = row.Scan(&format, &raw, &tomlHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", false, nil
+	}
+	if err != nil {
+		return "", "", "", false, err
+	}
+	return format, raw, tomlHash, true, nil
+}
+
+func (s *Store) DeleteConfigView(instanceID string) error {
+	_, err := s.db.Exec(`DELETE FROM config_views WHERE instance_id = ?`, instanceID)
+	return err
 }
 
 // ---- 设置 ----
