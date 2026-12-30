@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="list" @contextmenu.self.prevent>
-      <div v-if="store.instances.length === 0" class="empty">
+      <div v-if="store.instances.length === 0 && store.groups.length === 0" class="empty">
         <span class="material-symbols-outlined">dns</span>
         <p>还没有实例</p>
       </div>
