@@ -18,12 +18,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/frpc-pa
 
 # ---- 运行镜像 ----
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 app
+RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=go /out/frpc-panel /app/frpc-panel
-RUN mkdir -p /app/bin /app/data && chown -R app:app /app
+RUN mkdir -p /app/bin /app/data
 ENV PORT=15656
 VOLUME ["/app/data"]
 EXPOSE 15656
-USER app
 ENTRYPOINT ["/app/frpc-panel"]
