@@ -45,7 +45,7 @@ frpc 客户端管理面板：Go 后端 + 内嵌 WebUI，管理多分组、多实
 
 ### 交付与 CI（`.github/workflows`）
 - Dockerfile 多阶段：构建 WebUI → Go 二进制（内嵌前端）→ 精简运行镜像。
-- 推送 GHCR，只保留 `latest` 一个 tag，不推版本 tag。
+- 推送 GHCR，镜像名统一小写（`ghcr.io/<owner>/<repo>` 中 owner/repo 转小写），只保留 `latest` 一个 tag，不推版本 tag。
 - `main` 分支 push 触发构建；推送 GHCR，只保留 `latest`。
 - 认证用 `GITHUB_TOKEN`（`packages: write`），不硬编码凭据。
 
