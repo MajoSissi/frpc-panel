@@ -1,0 +1,6 @@
+# 依赖缓存
+node_modules
+web/node_modules
+web/dist
+data
+*.exe

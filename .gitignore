@@ -1,0 +1,12 @@
+# 构建产物、依赖与数据目录
+/node_modules
+/web/node_modules
+/web/dist
+/data
+/frpc-panel
+*.exe
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+/bin
