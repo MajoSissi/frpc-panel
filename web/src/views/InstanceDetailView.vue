@@ -18,7 +18,42 @@ const tab = ref<'config' | 'logs'>('config')
 
 // ---- 配置 ----
 const config = ref('')
-const language = ref<'toml' | 'yaml' | 'json' | 'ini'>('toml')
+type Lang = 'toml' | 'yaml' | 'json' | 'ini'
+const language = ref<Lang>('toml')
+
+// 按实例记住用户选择的编辑格式，并在本地缓存与其对应的原文；
+// 后端唯一真源仍是 TOML，回到页面时若 TOML 未变更则按原格式恢复原文，否则从 TOML 转换回来。
+const langKey = (iid: string) => `frpc-panel:lang:${iid}`
+const cacheKey = (iid: string) => `frpc-panel:config-cache:${iid}`
+function readLang(iid: string): Lang {
+  const v = localStorage.getItem(langKey(iid))
+  return v === 'toml' || v === 'yaml' || v === 'json' || v === 'ini' ? v : 'toml'
+}
+function writeLang(iid: string, lang: Lang) {
+  try {
+    localStorage.setItem(langKey(iid), lang)
+  } catch {}
+}
+function readCache(iid: string): { lang: Lang; text: string; toml: string } | null {
+  try {
+    const raw = localStorage.getItem(cacheKey(iid))
+    if (!raw) return null
+    const c = JSON.parse(raw)
+    if (typeof c?.text === 'string' && typeof c?.toml === 'string') return c
+  } catch {}
+  return null
+}
+function writeCache(iid: string, c: { lang: Lang; text: string; toml: string }) {
+  try {
+    localStorage.setItem(cacheKey(iid), JSON.stringify(c))
+  } catch {}
+}
+function clearConfigPrefs(iid: string) {
+  try {
+    localStorage.removeItem(langKey(iid))
+    localStorage.removeItem(cacheKey(iid))
+  } catch {}
+}
 const editorRef = ref<InstanceType<typeof ConfigEditor>>()
 const saving = ref(false)
 const dirty = ref(false)
@@ -101,10 +136,34 @@ async function setConfigLogLevel(level: string) {
 }
 
 async function loadConfig() {
+  const iid = id.value
   try {
-    const r = await api.getConfig(id.value)
-    config.value = r.config
-    savedConfig.value = r.config
+    const r = await api.getConfig(iid)
+    const remembered = readLang(iid)
+    if (remembered !== 'toml') {
+      const cache = readCache(iid)
+      if (cache && cache.lang === remembered && cache.toml === r.config) {
+        config.value = cache.text
+        savedConfig.value = cache.text
+        language.value = remembered
+      } else {
+        try {
+          const conv = await api.convertConfig(iid, 'toml', remembered, r.config)
+          config.value = conv.config
+          savedConfig.value = conv.config
+          language.value = remembered
+        } catch {
+          config.value = r.config
+          savedConfig.value = r.config
+          language.value = 'toml'
+          writeLang(iid, 'toml')
+        }
+      }
+    } else {
+      config.value = r.config
+      savedConfig.value = r.config
+      language.value = 'toml'
+    }
     dirty.value = false
     saveError.value = ''
     errorLine.value = 0
@@ -129,10 +188,13 @@ async function saveConfig() {
       // 保留用户当前文本与格式，避免保存后重新编码导致字段顺序和等号空格被改写
       savedConfig.value = config.value
       language.value = lang
+      writeLang(id.value, lang)
+      writeCache(id.value, { lang, text: config.value, toml: r.config })
     } else {
       config.value = r.config
       savedConfig.value = r.config
       language.value = 'toml'
+      writeLang(id.value, 'toml')
     }
     saveError.value = ''
     dirty.value = false
@@ -146,6 +208,12 @@ async function saveConfig() {
   } finally {
     saving.value = false
   }
+}
+
+function onLanguageChange(e: Event) {
+  const val = (e.target as any).value as Lang
+  language.value = val
+  if (id.value) writeLang(id.value, val)
 }
 
 function onConfigInput(v: string) {
@@ -216,7 +284,8 @@ async function convertConfig() {
     const r = await api.convertConfig(id.value, language.value, convertTo.value, config.value)
     config.value = r.config
     dirty.value = true
-    language.value = r.format as typeof language.value
+    language.value = r.format as Lang
+    writeLang(id.value, language.value)
     showConvert.value = false
     store.notify(`已转换为 ${r.format.toUpperCase()}，请检查后保存`, 'success')
   } catch (e: any) {
@@ -398,6 +467,7 @@ async function deleteInstance() {
     await api.deleteInstance(id.value)
     confirmDeleteOpen.value = false
     stopStream()
+    clearConfigPrefs(id.value)
     store.notify('实例已删除', 'success')
     await store.pollInstances()
     router.push('/instances')
@@ -510,7 +580,7 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
     <!-- 配置 -->
     <section v-show="tab === 'config'" class="panel config-panel">
       <div class="toolbar">
-        <md-outlined-select label="语言 / 格式" :value="language" @change="language = ($event.target as any).value">
+        <md-outlined-select label="语言 / 格式" :value="language" @change="onLanguageChange($event)">
           <md-select-option v-for="o in langOptions" :key="o.value" :value="o.value">
             <div slot="headline">{{ o.label }}</div>
           </md-select-option>
