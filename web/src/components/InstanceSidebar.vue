@@ -606,6 +606,7 @@ onBeforeUnmount(() => {
   color: var(--od-text-dim);
 }
 .dir-add-btn {
+  margin-left: auto;
   width: 22px;
   height: 22px;
   border: none;
