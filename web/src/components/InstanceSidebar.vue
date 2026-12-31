@@ -57,12 +57,6 @@ const dirs = computed(() =>
   })),
 )
 
-const counts = computed(() => {
-  const m: Record<number, number> = {}
-  for (const i of store.instances) m[i.groupId] = (m[i.groupId] ?? 0) + 1
-  return m
-})
-
 const visibleDirs = computed(() => dirs.value.filter((d) => !kw.value || d.instances.length > 0))
 
 interface TreeNode {
@@ -337,7 +331,6 @@ onBeforeUnmount(() => {
               {{ !node.group || isExpanded(node.key) ? 'folder_open' : 'folder' }}
             </span>
             <span class="dir-name">{{ node.group ? node.group.name : '未分类' }}</span>
-            <span class="dir-count">{{ counts[node.key] ?? 0 }}</span>
             <button class="dir-add-btn" title="新建实例" @click.stop="openCreateIn(node.key)">
               <span class="material-symbols-outlined">add</span>
             </button>
@@ -748,8 +741,8 @@ onBeforeUnmount(() => {
   transition: opacity 0.12s, background 0.12s, color 0.12s;
 }
 .row:hover .run-btn,
-.row.selected .run-btn,
-.run-btn.stop {
+.row:focus-within .run-btn,
+.run-btn:focus-visible {
   opacity: 1;
 }
 .run-btn:hover {

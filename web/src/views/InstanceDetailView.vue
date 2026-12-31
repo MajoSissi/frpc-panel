@@ -36,7 +36,6 @@ const convertError = ref('')
 
 // ---- 日志 ----
 const logLines = ref<LogLine[]>([])
-const logSize = ref(0)
 const logLevel = ref('all')
 const logKeyword = ref('')
 const follow = ref(true)
@@ -304,7 +303,6 @@ async function loadLogs() {
       file: logFile.value || undefined,
     })
     logLines.value = r.lines
-    logSize.value = r.size
     scrollToBottom()
   } catch (e) {
     store.notify((e as Error).message, 'error')
@@ -630,7 +628,6 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
           <span class="log-msg">{{ l.msg }}</span>
         </div>
       </div>
-      <div class="log-foot">共 {{ logLines.length }} 行 · 文件大小 {{ (logSize / 1024).toFixed(1) }} KB</div>
     </section>
 
     <!-- 格式转换对话框 -->
@@ -977,11 +974,6 @@ h1 {
 }
 .log-line.lv-debug .log-msg {
   color: #8c9bb5;
-}
-.log-foot {
-  font-size: 12px;
-  color: var(--od-text-dim);
-  margin-top: 8px;
 }
 .convert-form {
   width: min(360px, 70vw);
