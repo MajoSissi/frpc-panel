@@ -70,17 +70,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// 后台：首次启动时确保 frpc 二进制存在，并启动自启动实例
-	go func() {
-		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		defer cancel()
-		if err := binMgr.EnsureInstalled(c); err != nil {
-			log.Printf("自动安装 frpc 二进制失败: %v", err)
-		} else if info := binMgr.Info(); info.Installed {
-			log.Printf("frpc 二进制就绪: %s (%s)", info.Path, info.Version)
-		}
-		startAutostartInstances(st, logRunner)
-	}()
+	// 后台：确保 frpc 二进制存在（失败时重试），就绪后启动自启动实例
+	go ensureBinaryAndAutostart(ctx, st, binMgr, logRunner)
 
 	httpSrv := &http.Server{
 		Addr:              addr,
@@ -104,6 +95,52 @@ func main() {
 	log.Printf("已停止")
 }
 
+// ensureBinaryAndAutostart 确保 frpc 二进制可用并在就绪后启动自启动实例。
+// 容器重建后 bin/ 会丢失，下载可能因网络抖动失败，因此失败后按退避间隔无限重试。
+func ensureBinaryAndAutostart(ctx context.Context, st *store.Store, binMgr *binary.Manager, r *runner.Runner) {
+	delay := 5 * time.Second
+	for {
+		if _, err := os.Stat(binMgr.BinPath()); err == nil {
+			// 已存在则直接启动自启动实例
+			logRunnerReady(binMgr, r)
+			startAutostartInstances(st, r)
+			return
+		}
+		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		err := binMgr.EnsureInstalled(c)
+		cancel()
+		if err == nil {
+			logRunnerReady(binMgr, r)
+			startAutostartInstances(st, r)
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("自动安装 frpc 二进制失败: %v（%s 后重试）", err, delay)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		if delay < time.Minute {
+			delay *= 2
+			if delay > time.Minute {
+				delay = time.Minute
+			}
+		}
+	}
+}
+
+func logRunnerReady(binMgr *binary.Manager, r *runner.Runner) {
+	if p := binMgr.BinPath(); p != "" {
+		r.SetBinaryPath(p)
+	}
+	if info := binMgr.Info(); info.Installed {
+		log.Printf("frpc 二进制就绪: %s (%s)", info.Path, info.Version)
+	}
+}
+
 // startAutostartInstances 启动开启了自启动的实例。
 func startAutostartInstances(st *store.Store, r *runner.Runner) {
 	list, err := st.ListInstances()
@@ -116,9 +153,9 @@ func startAutostartInstances(st *store.Store, r *runner.Runner) {
 			continue
 		}
 		if err := r.Start(inst.ID); err != nil {
-			log.Printf("实例 %s 自启动失败: %v", inst.Name, err)
+			log.Printf("实例 %s(%s) 自启动失败: %v", inst.Name, inst.ID, err)
 		} else {
-			log.Printf("实例 %s 已自启动", inst.Name)
+			log.Printf("实例 %s(%s) 已自启动", inst.Name, inst.ID)
 		}
 	}
 }
