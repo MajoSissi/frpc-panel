@@ -609,15 +609,17 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
           <span>跟随滚动</span>
         </label>
         <span class="spacer"></span>
-        <md-text-button @click="loadLogs">
-          <span slot="icon" class="material-symbols-outlined">refresh</span>刷新
-        </md-text-button>
-        <md-text-button @click="exportLogs">
-          <span slot="icon" class="material-symbols-outlined">download</span>导出
-        </md-text-button>
-        <md-text-button @click="confirmCleanOpen = true">
-          <span slot="icon" class="material-symbols-outlined">delete_sweep</span>清空
-        </md-text-button>
+        <div class="log-actions">
+          <md-text-button @click="loadLogs">
+            <span slot="icon" class="material-symbols-outlined">refresh</span>刷新
+          </md-text-button>
+          <md-text-button @click="exportLogs">
+            <span slot="icon" class="material-symbols-outlined">download</span>导出
+          </md-text-button>
+          <md-text-button @click="confirmCleanOpen = true">
+            <span slot="icon" class="material-symbols-outlined">delete_sweep</span>清空
+          </md-text-button>
+        </div>
       </div>
 
       <div ref="logBox" class="log-box">
@@ -856,14 +858,20 @@ h1 {
 .toolbar .kw {
   width: 160px;
 }
-.toolbar > md-text-button {
+.log-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.log-actions md-text-button {
   flex-shrink: 0;
   --md-text-button-leading-space: 8px;
   --md-text-button-trailing-space: 8px;
   --md-text-button-icon-size: 18px;
   --md-text-button-height: 40px;
 }
-.toolbar > md-text-button .material-symbols-outlined {
+.log-actions md-text-button .material-symbols-outlined {
   font-size: 18px;
 }
 .spacer {
@@ -989,5 +997,98 @@ h1 {
 }
 .import-area:focus {
   border-color: var(--md-sys-color-primary);
+}
+
+@media (max-width: 860px) {
+  .page {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+    padding: calc(54px + env(safe-area-inset-top)) 14px 18px;
+  }
+  .panel {
+    flex: none;
+  }
+  .editor-area,
+  .log-box {
+    flex: none;
+    height: 58vh;
+    min-height: 260px;
+  }
+  h1 {
+    font-size: 19px;
+  }
+  .head {
+    gap: 10px;
+  }
+  .head-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .head-actions md-filled-tonal-button,
+  .head-actions md-outlined-button,
+  .head-actions md-text-button {
+    --md-filled-tonal-button-height: 36px;
+    --md-outlined-button-height: 36px;
+    --md-text-button-height: 36px;
+  }
+  .toolbar md-outlined-select,
+  .toolbar md-outlined-text-field {
+    --md-outlined-field-container-height: 48px;
+  }
+  .config-panel .toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+  }
+  .config-panel .toolbar md-outlined-select,
+  .config-panel .log-level-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .config-panel .toolbar .spacer {
+    display: none;
+  }
+  .config-panel .toolbar > md-text-button,
+  .config-panel .toolbar > md-filled-button {
+    justify-self: start;
+  }
+  .log-panel .toolbar {
+    gap: 8px;
+  }
+  .log-panel .toolbar md-outlined-select {
+    width: calc(50% - 4px);
+    min-width: 0;
+    max-width: none;
+  }
+  .log-panel .toolbar .kw {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .log-panel .toolbar .spacer {
+    display: none;
+  }
+  .log-panel .toolbar .follow {
+    flex: 1 1 auto;
+  }
+  .log-panel .toolbar .log-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+  .log-box {
+    font-size: 11.5px;
+    padding: 10px;
+  }
+  .log-time {
+    display: none;
+  }
+  .tabbar {
+    margin-top: 12px;
+  }
+  .convert-form {
+    width: min(360px, 84vw);
+  }
 }
 </style>

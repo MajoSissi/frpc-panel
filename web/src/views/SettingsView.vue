@@ -261,4 +261,10 @@ h1 {
 .num {
   width: 104px;
 }
+
+@media (max-width: 860px) {
+  .page {
+    padding: calc(54px + env(safe-area-inset-top)) 14px 40px;
+  }
+}
 </style>

@@ -52,4 +52,10 @@ p {
   margin-top: 6px;
   color: #5c6370;
 }
+
+@media (max-width: 860px) {
+  .empty-detail {
+    padding: calc(54px + env(safe-area-inset-top)) 16px 24px;
+  }
+}
 </style>

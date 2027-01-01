@@ -7,6 +7,8 @@ import { api } from '../api'
 import InstanceDialog from './InstanceDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 
+const props = defineProps<{ mobileOpen?: boolean }>()
+
 const store = usePanelStore()
 const route = useRoute()
 const router = useRouter()
@@ -287,7 +289,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" :class="{ 'mobile-open': props.mobileOpen }">
     <div class="search-row">
       <md-outlined-text-field
         class="search-field"
@@ -860,5 +862,27 @@ onBeforeUnmount(() => {
   letter-spacing: 0.05em;
   color: var(--od-text-dim);
   text-transform: uppercase;
+}
+
+@media (max-width: 860px) {
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 60;
+    width: min(320px, 84vw);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.45);
+  }
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .run-btn {
+    opacity: 1;
+  }
 }
 </style>
