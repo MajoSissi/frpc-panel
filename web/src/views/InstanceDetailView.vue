@@ -70,31 +70,61 @@ async function loadInstance() {
   }
 }
 
-const configLogLevel = computed(() => {
-  const m = config.value.match(/^\s*log\.level\s*=\s*"([^"]+)"/m)
-  return m ? m[1] : 'info'
-})
+const configLogLevel = computed(() => detectLogLevel(config.value, language.value))
+
+// detectLogLevel 读取当前编辑文本中的日志级别（未设置时视为 info）。
+function detectLogLevel(text: string, lang: Lang): string {
+  let level = ''
+  if (lang === 'json') {
+    try {
+      const v = JSON.parse(text)
+      if (v && typeof v.log === 'object' && typeof v.log.level === 'string') level = v.log.level
+    } catch {
+      /* 编辑中非法 JSON 时忽略 */
+    }
+    return (level || 'info').toLowerCase()
+  }
+  if (lang === 'toml') {
+    let m = text.match(/^\s*log\.level\s*=\s*["']?([^"'\s#]+)/m)
+    if (!m) {
+      const sec = text.match(/^\s*\[log\]\s*$([\s\S]*?)(?=^\s*\[|\s*$)/m)
+      if (sec) m = sec[1].match(/^\s*level\s*=\s*["']?([^"'\s#]+)/m)
+    }
+    return (m ? m[1] : 'info').toLowerCase()
+  }
+  if (lang === 'yaml') {
+    let m = text.match(/^log:\s*\{[^}]*\blevel\s*:\s*["']?([^"'\s,}]+)/m)
+    if (!m) {
+      const sec = text.match(/^log:\s*(?:#.*)?\n((?:[ \t]+.*\n?)*)/m)
+      if (sec) m = sec[1].match(/^\s+level\s*:\s*["']?([^"'\s#]+)/m)
+    }
+    return (m ? m[1] : 'info').toLowerCase()
+  }
+  // ini
+  let m = text.match(/^\s*log_level\s*=\s*(\S+)/mi)
+  if (!m) {
+    const sec = text.match(/^\s*\[log\]\s*$([\s\S]*?)(?=^\s*\[|\s*$)/m)
+    if (sec) m = sec[1].match(/^\s*level\s*=\s*(\S+)/mi)
+  }
+  return (m ? m[1] : 'info').toLowerCase()
+}
 
 async function setConfigLogLevel(level: string) {
   const before = config.value
-  let next: string
-  if (/^\s*log\.level\s*=\s*"[^"]*"/m.test(before)) {
-    next = before.replace(/^(\s*log\.level\s*=\s*)"[^"]*"/m, `$1"${level}"`)
-  } else {
-    // 无 log.level 时插入到 [ 段头之前（保留已有内容顺序）
-    const idx = before.search(/^\[/m)
-    next = idx >= 0 ? before.slice(0, idx) + `log.level = "${level}"\n\n` + before.slice(idx) : `log.level = "${level}"\n` + before
-  }
-  if (next === before) return
-  config.value = next
-  onConfigInput(next)
+  const hadDirty = dirty.value
   try {
-    const conv = await api.convertConfig(id.value, language.value, 'toml', next)
-    const r = await api.putConfig(id.value, conv.config)
-    savedConfig.value = r.config
-    config.value = r.config
-    dirty.value = false
-    store.notify(`日志级别已设为 ${level.toUpperCase()}`, 'success')
+    // 无未保存修改时直接保存；有未保存修改时仅局部修改当前文本，随手动保存一起提交
+    const r = await api.setLogLevel(id.value, before, language.value, level, !hadDirty)
+    config.value = r.raw
+    if (!hadDirty) {
+      savedConfig.value = r.raw
+      dirty.value = false
+      store.notify(`日志级别已设为 ${level.toUpperCase()}`, 'success')
+    } else {
+      onConfigInput(r.raw)
+      store.notify(`日志级别已设为 ${level.toUpperCase()}，保存后生效`, 'success')
+    }
+    saveError.value = ''
   } catch (e: any) {
     config.value = before
     saveError.value = e.message || '设置日志级别失败'
@@ -552,8 +582,6 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
           class="log-level-select"
           label="日志级别"
           :value="configLogLevel"
-          :disabled="language !== 'toml'"
-          :title="language !== 'toml' ? '请切换到 TOML 格式后设置' : ''"
           @change="setConfigLogLevel(($event.target as any).value)"
         >
           <md-select-option v-for="lv in logLevelOptions" :key="lv" :value="lv">

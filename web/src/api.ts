@@ -62,6 +62,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ config, format, raw }),
     }),
+  setLogLevel: (id: string, content: string, format: string, level: string, save = true) =>
+    request<{ config: string; raw: string; format: string; level: string }>(
+      `/instances/${id}/log-level`,
+      { method: 'POST', body: JSON.stringify({ content, format, level, save }) },
+    ),
   convertConfig: (id: string, from: string, to: string, content: string) =>
     request<{ config: string; format: string }>(`/instances/${id}/convert`, {
       method: 'POST',

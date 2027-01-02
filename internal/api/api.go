@@ -91,6 +91,7 @@ func (s *Server) routes() chi.Router {
 		r.Delete("/instances/{id}", s.deleteInstance)
 		r.Get("/instances/{id}/config", s.getConfig)
 		r.Put("/instances/{id}/config", s.putConfig)
+		r.Post("/instances/{id}/log-level", s.setLogLevel)
 		r.Post("/instances/{id}/convert", s.convertConfig)
 		r.Post("/instances/{id}/start", s.startInstance)
 		r.Post("/instances/{id}/stop", s.stopInstance)
@@ -460,11 +461,24 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请求格式错误: "+err.Error())
 		return
 	}
-	if err := config.ValidateTOML(req.Config); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if status, err := s.saveConfigText(id, req.Config, req.Format, req.Raw); err != nil {
+		writeError(w, status, err.Error())
 		return
 	}
 	content := strings.ReplaceAll(req.Config, "\r\n", "\n")
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"config": content})
+}
+
+// saveConfigText 校验并原子写入实例 TOML；viewFormat/viewRaw 为非 TOML 时同步保存编辑视图。
+// 返回建议的 HTTP 状态码。
+func (s *Server) saveConfigText(id, tomlContent, viewFormat, viewRaw string) (int, error) {
+	if err := config.ValidateTOML(tomlContent); err != nil {
+		return http.StatusBadRequest, err
+	}
+	content := strings.ReplaceAll(tomlContent, "\r\n", "\n")
 	if content != "" && !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
@@ -478,20 +492,18 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 			if werr == nil && cerr == nil {
 				if verr := s.runner.ValidateConfig(tmpName); verr != nil {
 					_ = os.Remove(tmpName)
-					writeError(w, http.StatusBadRequest, verr.Error())
-					return
+					return http.StatusBadRequest, verr
 				}
 			}
 			_ = os.Remove(tmpName)
 		}
 	}
 	if err := atomicWrite(s.runner.ConfigPath(id), []byte(content)); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		return http.StatusInternalServerError, err
 	}
 	// 非 TOML 编辑格式：保存用户原文作为编辑器视图缓存（TOML 仍是唯一配置真源）
-	if req.Format != "" && req.Format != string(config.FormatTOML) && req.Raw != "" {
-		_ = s.store.SaveConfigView(id, strings.ToLower(req.Format), req.Raw, tomlHash(content))
+	if viewFormat != "" && viewFormat != string(config.FormatTOML) && viewRaw != "" {
+		_ = s.store.SaveConfigView(id, strings.ToLower(viewFormat), viewRaw, tomlHash(content))
 	} else {
 		_ = s.store.DeleteConfigView(id)
 	}
@@ -499,7 +511,72 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	if inst, err := s.store.GetInstance(id); err == nil {
 		_, _ = s.store.UpdateInstance(id, inst.Name, inst.GroupID, inst.Autostart)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"config": content})
+	return http.StatusOK, nil
+}
+
+// setLogLevel 在当前编辑格式下就地修改日志级别并保存，保持其余内容、注释与字段顺序不变。
+func (s *Server) setLogLevel(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if _, err := s.store.GetInstance(id); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "实例不存在")
+		return
+	}
+	var req struct {
+		Content string `json:"content"`
+		Format  string `json:"format"`
+		Level   string `json:"level"`
+		Save    *bool  `json:"save"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误: "+err.Error())
+		return
+	}
+	format := config.Format(strings.ToLower(strings.TrimSpace(req.Format)))
+	if format == "" {
+		format = config.FormatTOML
+	}
+	switch format {
+	case config.FormatTOML, config.FormatYAML, config.FormatJSON, config.FormatINI:
+	default:
+		writeError(w, http.StatusBadRequest, "不支持的配置格式: "+string(format))
+		return
+	}
+	updated, err := config.SetLogLevel(req.Content, format, req.Level)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tomlText := updated
+	viewFormat, viewRaw := "", ""
+	if format != config.FormatTOML {
+		tomlText, err = config.ConvertTo(updated, format, config.FormatTOML)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		viewFormat, viewRaw = string(format), updated
+	}
+	level, _ := config.GetLogLevel(tomlText, config.FormatTOML)
+	if req.Save != nil && !*req.Save {
+		// 仅返回修改后的文本（不写入），供前端在存在未保存编辑时局部修改
+		writeJSON(w, http.StatusOK, map[string]any{
+			"config": tomlText,
+			"raw":    updated,
+			"format": string(format),
+			"level":  level,
+		})
+		return
+	}
+	if status, err := s.saveConfigText(id, tomlText, viewFormat, viewRaw); err != nil {
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config": tomlText,
+		"raw":    updated,
+		"format": string(format),
+		"level":  level,
+	})
 }
 
 func (s *Server) convertConfig(w http.ResponseWriter, r *http.Request) {
